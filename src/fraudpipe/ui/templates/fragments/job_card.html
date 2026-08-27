@@ -1,0 +1,46 @@
+{% set status = job.status.value %}
+<div class="job" id="job-{{ job.spec.id }}"
+     {% if status == "running" %}
+     hx-get="/jobs/{{ job.spec.id }}/card" hx-trigger="every 2s"
+     hx-target="#job-{{ job.spec.id }}" hx-swap="outerHTML"
+     {% endif %}>
+  <h3>{{ job.spec.title }} <span class="badge {{ status }}">{{ status }}</span></h3>
+  <p class="desc">{{ job.spec.description }}</p>
+  <div class="cmd" title="the exact command this button runs">
+    $ {{ job.command_line if job.command_line else job.spec.build({}) | join(" ") }}
+  </div>
+
+  {% if error %}
+  <p class="job-error">⚠ {{ error }}</p>
+  {% endif %}
+
+  <form class="params"
+        hx-post="/jobs/{{ job.spec.id }}/start"
+        hx-target="#job-{{ job.spec.id }}" hx-swap="outerHTML">
+    {% for param in job.spec.params %}
+    <label>{{ param }}
+      {% if param == "compare" %}
+      <input type="checkbox" name="compare">
+      {% elif param in ("start", "end") %}
+      <input type="date" name="{{ param }}" value="{{ today }}">
+      {% else %}
+      <input type="text" name="{{ param }}" placeholder="default">
+      {% endif %}
+    </label>
+    {% endfor %}
+    <button type="submit" {% if status == "running" %}disabled{% endif %}>
+      {{ "Run" if job.spec.kind.value == "oneshot" else "Start" }}
+    </button>
+    {% if job.spec.kind.value == "service" %}
+    <button type="button" class="stop"
+            hx-post="/jobs/{{ job.spec.id }}/stop"
+            hx-target="#job-{{ job.spec.id }}" hx-swap="outerHTML">Stop</button>
+    {% endif %}
+  </form>
+
+  {% set tail = job.log_tail(30) %}
+  {% if tail %}
+  {# `follow` = auto-scroll to newest line; only while the job is running #}
+  <pre class="log{% if status == 'running' %} follow{% endif %}">{{ tail | join("\n") }}</pre>
+  {% endif %}
+</div>

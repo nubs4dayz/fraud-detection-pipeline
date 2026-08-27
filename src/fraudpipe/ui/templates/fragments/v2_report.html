@@ -1,0 +1,17 @@
+<h2>Model comparison — v1 vs v2</h2>
+{% if report %}
+<table class="metrics">
+  <tr><th>Metric — held-out 2020-H2</th><th>v1 (stateless)</th><th>v2 (context)</th></tr>
+  {% for name, v2_value in report.metrics_on_test.items() %}
+  <tr>
+    <td>{{ name }}</td>
+    <td>{% if report.v1_metrics_on_test %}{{ "%.4f" | format(report.v1_metrics_on_test[name]) }}{% else %}—{% endif %}</td>
+    <td>{{ "%.4f" | format(v2_value) }}</td>
+  </tr>
+  {% endfor %}
+  <tr><td>decision threshold (validation-picked)</td><td>—</td><td>{{ report.threshold }}</td></tr>
+</table>
+<p class="note">identical split and algorithm — the features are the only variable</p>
+{% else %}
+<p class="empty">No v2 model yet — run <em>Train context model (v2)</em> above.</p>
+{% endif %}

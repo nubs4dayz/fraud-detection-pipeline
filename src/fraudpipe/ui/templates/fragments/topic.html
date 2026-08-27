@@ -1,0 +1,12 @@
+<h2>{{ "Dead-letter queue" if topic == "transactions-dlq"
+       else "Live enriched scores" if topic == "fraud-scores-enriched"
+       else "Live fraud scores" }} · newest first</h2>
+{% if messages %}
+<ul class="feed">
+  {% for message in messages %}
+  <li>{{ message }}</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">no messages on <code>{{ topic }}</code> — feed idle</p>
+{% endif %}

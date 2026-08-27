@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="panel" id="health"
+         hx-get="/fragments/health" hx-trigger="load, every 5s" hx-swap="innerHTML">
+  <h2>Stack health</h2>
+</section>
+
+{% for title, jobs in panels %}
+<section class="panel">
+  <h2>{{ title }}</h2>
+  <div class="cards">
+    {% for job in jobs %}
+    <div id="job-{{ job.spec.id }}">
+      {% include "fragments/job_card.html" %}
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if title == "Ingestion" %}
+  <div class="subpanel"
+       hx-get="/fragments/topic/transactions-dlq" hx-trigger="load, every 5s" hx-swap="innerHTML">
+    <h2>Dead-letter queue</h2>
+  </div>
+  {% elif title == "Stream mode (speed layer)" %}
+  <div class="subpanel"
+       hx-get="/fragments/topic/fraud-scores" hx-trigger="load, every 3s" hx-swap="innerHTML">
+    <h2>Live fraud scores</h2>
+  </div>
+  {% elif title == "Context-enriched mode (v2)" %}
+  <div class="subpanel"
+       hx-get="/fragments/topic/fraud-scores-enriched" hx-trigger="load, every 3s" hx-swap="innerHTML">
+    <h2>Live enriched scores</h2>
+  </div>
+  <div class="subpanel"
+       hx-get="/fragments/v2-report" hx-trigger="load, every 10s" hx-swap="innerHTML">
+    <h2>Model comparison — v1 vs v2</h2>
+  </div>
+  <div class="subpanel"
+       hx-get="/fragments/shap" hx-trigger="load, every 15s" hx-swap="innerHTML">
+    <h2>Feature importance (SHAP)</h2>
+  </div>
+  <div class="subpanel"
+       hx-get="/fragments/profile" hx-trigger="load" hx-swap="innerHTML">
+    <h2>Profile inspector (mock service)</h2>
+  </div>
+  {% elif title == "Training & batch mode" %}
+  <div class="subpanel"
+       hx-get="/fragments/report" hx-trigger="load, every 10s" hx-swap="innerHTML">
+    <h2>Model evaluation</h2>
+  </div>
+  <div class="subpanel"
+       hx-get="/fragments/batch-report" hx-trigger="load, every 5s" hx-swap="innerHTML">
+    <h2>Last batch scoring run</h2>
+  </div>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% endblock %}

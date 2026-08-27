@@ -1,0 +1,42 @@
+<h2>Profile inspector (mock service)</h2>
+<form class="params" hx-get="/fragments/profile" hx-target="closest .subpanel"
+      hx-swap="innerHTML">
+  <label>cc_num_hash
+    <input type="text" name="hash" value="{{ hash }}" placeholder="card hash…"
+           style="width: 340px">
+  </label>
+  <button type="submit">Look up</button>
+</form>
+
+{% if profile %}
+<table class="metrics">
+  <tr><th>Profile field</th><th>Value</th></tr>
+  <tr><td>favourite categories</td><td>
+    {% for category, share in (profile.category_shares | dictsort(by='value', reverse=true))[:3] %}
+    {{ category }} ({{ "%.0f" | format(share * 100) }}%){% if not loop.last %} · {% endif %}
+    {% endfor %}
+  </td></tr>
+  <tr><td>known merchants</td><td>{{ profile.known_merchants | length }} (first: {{ profile.known_merchants[:3] | join(", ") }}…)</td></tr>
+  <tr><td>home location</td><td>{{ "%.3f" | format(profile.home_lat) }}, {{ "%.3f" | format(profile.home_long) }}</td></tr>
+  <tr><td>typical amount</td><td>{{ "%.2f" | format(profile.amt_mean) }} ± {{ "%.2f" | format(profile.amt_std) }}</td></tr>
+  <tr><td>online share</td><td>{{ "%.0f" | format(profile.online_share * 100) }}%</td></tr>
+  <tr><td>history size</td><td>{{ profile.tx_count }} transactions (train period only)</td></tr>
+</table>
+<div class="cmd" title="the same lookup, as the mock service call">
+  $ curl http://localhost:8500/profile/{{ hash }}
+</div>
+{% elif hash %}
+<p class="empty">No profile for <code>{{ hash }}</code> — unknown cards score with
+neutral defaults and profile_missing = 1.</p>
+{% else %}
+<p class="empty">Enter a card hash to fetch its profile — the enriched stream
+joins this same store in bulk.</p>
+{% if samples %}
+<p class="empty">Try one:
+  {% for sample in samples %}
+  <a href="#" hx-get="/fragments/profile?hash={{ sample }}"
+     hx-target="closest .subpanel" hx-swap="innerHTML"><code>{{ sample[:20] }}…</code></a>{% if not loop.last %} · {% endif %}
+  {% endfor %}
+</p>
+{% endif %}
+{% endif %}

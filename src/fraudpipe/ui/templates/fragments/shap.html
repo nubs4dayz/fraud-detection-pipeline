@@ -1,0 +1,27 @@
+<h2>Feature importance (SHAP)</h2>
+{% if report %}
+<div class="shap-grid">
+  {% for key, label in [("v1", "v1 — stateless model"), ("v2", "v2 — context-enriched model")] %}
+  <div class="shap-model">
+    <h3>{{ label }}</h3>
+    {% if report.get(key) %}
+    {% for feature in report[key][:12] %}
+    <div class="shap-row" title="mean SHAP {{ '%.4f' | format(feature.mean_shap) }} (sign = direction of fraud evidence)">
+      <span class="shap-name">{{ feature.name }}</span>
+      <span class="shap-track">
+        <span class="shap-bar" style="width: {{ '%.1f' | format(100 * feature.mean_abs_shap / max_abs) }}%"></span>
+      </span>
+      <span class="shap-value">{{ '%.3f' | format(feature.mean_abs_shap) }}</span>
+    </div>
+    {% endfor %}
+    {% else %}
+    <p class="empty">model not explained yet</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+<p class="note">mean |SHAP| per feature, {{ report.sample_size }} seeded test-period
+transactions — longer bar = more influence on the fraud score</p>
+{% else %}
+<p class="empty">No SHAP report yet — run <em>Explain models (SHAP)</em> above.</p>
+{% endif %}

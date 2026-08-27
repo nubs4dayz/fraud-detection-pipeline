@@ -1,0 +1,18 @@
+<h2>Stack health</h2>
+{% if services %}
+<ul class="services">
+  {% for service in services %}
+  <li>
+    <span class="dot {{ 'ok' if service.healthy else 'bad' }}"></span>{{ service.name }}
+    <small>[{{ service.health if service.health else service.state }}]</small>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">no services found — is the stack up? run <code>make up</code></p>
+{% endif %}
+<p class="links">
+  {% for name, url in builtin_uis %}
+  <a href="{{ url }}" target="_blank">{{ name }} ↗</a>
+  {% endfor %}
+</p>

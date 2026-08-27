@@ -1,0 +1,19 @@
+<h2>Model evaluation</h2>
+{% if report %}
+<table class="metrics">
+  <tr><th>Metric — held-out 2020-H2</th><th>Value</th></tr>
+  {% for name, value in report.metrics_on_test.items() %}
+  <tr><td>{{ name }}</td><td>{{ "%.4f" | format(value) }}</td></tr>
+  {% endfor %}
+  <tr><td>decision threshold (picked on validation)</td><td>{{ report.threshold }}</td></tr>
+</table>
+{% if report.split %}
+<p class="note">
+  leakage-free time split — train {{ report.split.train | join(" → ") }} ·
+  validation {{ report.split.validation | join(" → ") }} ·
+  test {{ report.split.test | join(" → ") }}
+</p>
+{% endif %}
+{% else %}
+<p class="empty">No trained model yet — run <em>Train model</em> above.</p>
+{% endif %}

@@ -1,0 +1,170 @@
+name: fraudpipe
+
+# Hive's metastore client rejects hostnames containing "_"; the default
+# network would be named fraudpipe_default and break Spark→metastore calls.
+networks:
+  default:
+    name: fraudpipe-net
+
+services:
+  # ── Message bus ────────────────────────────────────────────────────────────
+  kafka:
+    image: apache/kafka:3.9.2
+    hostname: kafka
+    ports:
+      - "9092:9092"   # host clients (producer running on the laptop)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:19092,CONTROLLER://:9093,PLAINTEXT_HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:19092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 168
+      # default log.dirs is /tmp inside the container — without this the broker
+      # loses its log on recreate while Spark checkpoints survive, and the
+      # streaming job aborts on the offset mismatch (failOnDataLoss)
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:19092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  kafka-init:
+    image: apache/kafka:3.9.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --topic transactions --partitions 6 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --topic transactions-dlq --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --topic fraud-scores --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --topic fraud-scores-enriched --partitions 3 --replication-factor 1
+        echo "topics ready"
+
+  # ── HDFS ───────────────────────────────────────────────────────────────────
+  namenode:
+    build: docker/hdfs
+    image: fraudpipe/hdfs:3.3.6
+    hostname: namenode
+    command: ["namenode"]
+    ports:
+      - "9870:9870"   # HDFS web UI
+    volumes:
+      - namenode_data:/hadoop/dfs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9870/ >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+
+  datanode:
+    image: fraudpipe/hdfs:3.3.6
+    hostname: datanode
+    command: ["datanode"]
+    volumes:
+      - datanode_data:/hadoop/dfs
+    depends_on:
+      namenode:
+        condition: service_healthy
+
+  # ── Hive (metastore + HiveServer2, embedded Derby) ─────────────────────────
+  metastore:
+    image: apache/hive:4.1.0
+    hostname: metastore
+    user: root   # the named volume at /opt/hive/data is root-owned
+    environment:
+      SERVICE_NAME: metastore
+      # keep the Derby db on the volume; the image default lands in the
+      # container filesystem and would be wiped on every recreate
+      SERVICE_OPTS: "-Djavax.jdo.option.ConnectionURL=jdbc:derby:;databaseName=/opt/hive/data/metastore_db;create=true"
+    ports:
+      - "9083:9083"
+    volumes:
+      - hive_metastore:/opt/hive/data
+    depends_on:
+      namenode:
+        condition: service_healthy
+
+  hiveserver2:
+    image: apache/hive:4.1.0
+    hostname: hiveserver2
+    restart: unless-stopped
+    # a stale hiveserver2.pid recording PID 1 survives container restarts and
+    # makes the launcher believe HS2 is already running ("Stop it first") —
+    # clear it before handing off to the stock entrypoint
+    entrypoint: ["bash", "-c", "rm -f /opt/hive/conf/hiveserver2.pid; exec sh -c /entrypoint.sh"]
+    environment:
+      SERVICE_NAME: hiveserver2
+      SERVICE_OPTS: "-Dhive.metastore.uris=thrift://metastore:9083"
+      IS_RESUME: "true"
+    ports:
+      - "10000:10000"  # JDBC/beeline
+      - "10002:10002"  # HS2 web UI
+    depends_on:
+      - metastore
+    healthcheck:
+      test: ["CMD-SHELL", "beeline -u jdbc:hive2://localhost:10000 -e 'SELECT 1;' >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 20s
+      retries: 20
+
+  # ── Spark (standalone master + worker) ─────────────────────────────────────
+  spark-master:
+    build: docker/spark
+    image: fraudpipe/spark:3.5.8
+    hostname: spark-master
+    user: root
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+    ports:
+      - "8180:8080"   # Spark master UI (host 8180: 8080 is commonly taken)
+      # 7077 is not published: jobs are submitted from inside the compose network
+    environment:
+      SPARK_MASTER_HOST: spark-master
+    volumes:
+      - ./:/workspace
+      - ivy_cache:/root/.ivy2
+      - spark_checkpoints:/checkpoints
+    working_dir: /workspace
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/ >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  spark-worker:
+    image: fraudpipe/spark:3.5.8
+    hostname: spark-worker
+    user: root
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077"]
+    environment:
+      SPARK_WORKER_CORES: "4"
+      SPARK_WORKER_MEMORY: 6g
+    volumes:
+      - ./:/workspace
+      - ivy_cache:/root/.ivy2
+      - spark_checkpoints:/checkpoints
+    working_dir: /workspace
+    depends_on:
+      spark-master:
+        condition: service_healthy
+
+volumes:
+  kafka_data:
+  namenode_data:
+  datanode_data:
+  hive_metastore:
+  ivy_cache:
+  spark_checkpoints:

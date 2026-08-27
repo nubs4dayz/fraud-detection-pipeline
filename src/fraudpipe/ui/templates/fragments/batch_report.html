@@ -1,0 +1,37 @@
+<h2>Last batch scoring run</h2>
+{% if report %}
+<table class="metrics">
+  <tr><th>Result</th><th>Value</th></tr>
+  <tr><td>date range</td><td>{{ report.range | join(" → ") }}</td></tr>
+  <tr><td>events scored</td><td>{{ report.scored }}</td></tr>
+  <tr><td>flagged as fraud</td><td>{{ report.flagged_fraud }}</td></tr>
+  {% if report.consistency %}
+  {% set c = report.consistency %}
+  <tr><td>stream ↔ batch verdict</td><td>
+    {% if c.consistent %}
+    <span class="badge succeeded">CONSISTENT ✓</span>
+    {% else %}
+    <span class="badge failed">MISMATCH ✗</span>
+    {% endif %}
+  </td></tr>
+  <tr><td>events compared</td><td>{{ c.compared }}</td></tr>
+  <tr><td>prediction mismatches</td><td>{{ c.prediction_mismatches }}</td></tr>
+  <tr><td>max score delta</td><td>{{ c.max_score_delta }}</td></tr>
+  {% if report.stale_model_scores %}
+  <tr><td>stale scores skipped (older model generation)</td><td>{{ report.stale_model_scores }}</td></tr>
+  {% endif %}
+  {% endif %}
+</table>
+{% if report.consistency %}
+<p class="note">
+  scored by stream only (outside this date range): {{ report.consistency.stream_only }} ·
+  batch only: {{ report.consistency.batch_only }} — both modes ran the identical
+  scorer and feature code
+</p>
+{% else %}
+<p class="note">consistency not requested — tick <em>compare</em> to verify
+stream and batch predictions agree</p>
+{% endif %}
+{% else %}
+<p class="empty">No batch scoring run yet — run <em>Batch scoring</em> above.</p>
+{% endif %}
